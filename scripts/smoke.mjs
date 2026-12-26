@@ -122,9 +122,13 @@ async function openChrome(t) {
 			const { text, exception } = message.params.exceptionDetails;
 			problems.push(`${text} ${exception?.description ?? ''}`);
 		} else if (message.method === 'Log.entryAdded') {
-			// CSP and SRI violations; a 400 from a form action is logged under "network"
+			// Blocked scripts, connections and SRI mismatches. Not listed: a 400 from a
+			// form action ("network"), and what the strict CSP has always blocked here,
+			// i.e. style attributes (app.html's wrapper, SvelteKit's route announcer)
+			// and the tiny fonts Vite inlines as data: URLs.
 			const { source, level, text } = message.params.entry;
-			if (level === 'error' && source !== 'network') problems.push(text);
+			const cosmetic = /^Applying inline style |^Loading the font 'data:/.test(text);
+			if (level === 'error' && source !== 'network' && !cosmetic) problems.push(text);
 		}
 	};
 	let id = 0;
