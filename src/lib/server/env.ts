@@ -1,5 +1,5 @@
-import { env } from '$env/dynamic/private';
-import { dev } from '$app/environment';
+import * as env from '$app/env/private';
+import { dev } from '$app/env';
 
 // ROOT_EMAIL: the address of the auto-provisioned Root account.
 // ROOT_PASSWORD: the Root account's initial password (forced to change on first

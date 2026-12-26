@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { dev } from '$app/environment';
+import { dev } from '$app/env';
 
 declare global {
 	// eslint-disable-next-line no-var

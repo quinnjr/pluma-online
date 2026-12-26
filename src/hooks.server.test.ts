@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { Handle } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
 import { db, resetDb } from './__test__/fake-db';
 import { cookieJar, expectRedirect, user, type Role } from './__test__/request';
 

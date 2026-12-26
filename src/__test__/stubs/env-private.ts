@@ -1,16 +1,7 @@
-// Stub for `$env/dynamic/private` used during vitest runs. Reads from
-// process.env so tests can set values via `vi.stubEnv()` or per-suite setup.
-export const env = new Proxy({} as Record<string, string | undefined>, {
-	get(_, key: string) {
-		return process.env[key];
-	},
-	has(_, key: string) {
-		return key in process.env;
-	},
-	ownKeys() {
-		return Object.keys(process.env);
-	},
-	getOwnPropertyDescriptor(_, key: string) {
-		return { enumerable: true, configurable: true, value: process.env[key as string] };
-	}
-});
+// Stub for `$app/env/private` during vitest runs. Mirrors the variables declared
+// in `src/env.ts`; vitest.config.ts sets the values the suite relies on.
+export const JWT_SECRET = process.env.JWT_SECRET;
+export const ROOT_EMAIL = process.env.ROOT_EMAIL;
+export const ROOT_PASSWORD = process.env.ROOT_PASSWORD;
+export const ORIGIN = process.env.ORIGIN;
+export const PUBLIC_ORIGIN = process.env.PUBLIC_ORIGIN;

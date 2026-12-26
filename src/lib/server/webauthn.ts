@@ -1,12 +1,11 @@
-import { env } from '$env/dynamic/private';
-import { env as publicEnv } from '$env/dynamic/public';
-import { dev } from '$app/environment';
+import { ORIGIN, PUBLIC_ORIGIN } from '$app/env/private';
+import { dev } from '$app/env';
 import { db } from './db';
 import { Prisma, type Passkey } from '@prisma/client';
 import type { AuthenticatorTransportFuture } from '@simplewebauthn/server';
 
 function getRpConfig() {
-	const origin = publicEnv.PUBLIC_ORIGIN ?? env.ORIGIN ?? (dev ? 'http://localhost:5173' : '');
+	const origin = PUBLIC_ORIGIN ?? ORIGIN ?? (dev ? 'http://localhost:5173' : '');
 	const url = new URL(origin);
 	return { rpName: 'PluMA Online', rpID: url.hostname, origin };
 }

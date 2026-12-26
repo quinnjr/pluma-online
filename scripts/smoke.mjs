@@ -222,6 +222,16 @@ test('passkey login uses the configured origin', async () => {
 	assert.equal((await response.json()).rpId, new URL(BASE).hostname);
 });
 
+test('login never redirects to another site', async () => {
+	const browser = new Browser();
+	const response = await browser.post('/login', {
+		...member,
+		redirectTo: 'https://evil.example/'
+	});
+	assertRedirect(response, '/');
+	assertRedirect(await browser.get('/login?redirectTo=%2F%2Fevil.example'), '/');
+});
+
 test('logout ends the session', async () => {
 	assertRedirect(await root.post('/logout'), '/');
 	assert.ok(!root.cookies.has('auth_token'));

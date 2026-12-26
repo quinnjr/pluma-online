@@ -1,6 +1,5 @@
-import type { Handle } from '@sveltejs/kit';
 import { redirect } from '@sveltejs/kit';
-import { sequence } from '@sveltejs/kit/hooks';
+import { sequence, type Handle } from '@sveltejs/kit/hooks';
 import { resolveCurrentUser } from '$lib/server/auth';
 import { defineAbilityFor } from '$lib/abilities';
 import { injectSri } from '$lib/server/sri';

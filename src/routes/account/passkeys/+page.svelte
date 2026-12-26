@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { startRegistration } from '@simplewebauthn/browser';
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -29,7 +29,7 @@
 
 			message = { type: 'ok', text: 'Passkey registered successfully.' };
 			label = '';
-			await invalidateAll();
+			await refreshAll();
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : 'Registration failed';
 			if (msg.includes('cancelled') || msg.includes('abort')) {
@@ -54,7 +54,7 @@
 			});
 			if (!res.ok) throw new Error('Delete failed');
 			message = { type: 'ok', text: 'Passkey removed.' };
-			await invalidateAll();
+			await refreshAll();
 		} catch (e) {
 			message = { type: 'error', text: e instanceof Error ? e.message : 'Delete failed' };
 		} finally {

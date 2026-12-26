@@ -27,6 +27,12 @@ describe('login load', () => {
 		expect(await load(requestEvent({ path: '/login' }))).toEqual({ redirectTo: null });
 	});
 
+	it('ignores a return path on another site', async () => {
+		const path = '/login?redirectTo=https%3A%2F%2Fevil.example%2F';
+		expect(await load(requestEvent({ path }))).toEqual({ redirectTo: null });
+		await expectRedirect(() => load(requestEvent({ path, role: 'User' })), '/');
+	});
+
 	it('sends signed-in visitors on', async () => {
 		await expectRedirect(() => load(requestEvent({ path: '/login', role: 'User' })), '/');
 		await expectRedirect(
@@ -106,6 +112,17 @@ describe('login action', () => {
 			role: 'Admin',
 			tv: 3
 		});
+	});
+
+	it('stays on this site after signing in', async () => {
+		db.user.findUnique.mockResolvedValue(user('Admin'));
+		verifyPassword.mockResolvedValue(true);
+		for (const redirectTo of ['https://evil.example/', '//evil.example', '/\\evil.example']) {
+			await expectRedirect(
+				() => actions.default(requestEvent({ fields: { ...credentials, redirectTo } })),
+				'/'
+			);
+		}
 	});
 
 	it('returns to the page that asked for the login', async () => {

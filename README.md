@@ -78,13 +78,15 @@ See [`.env.example`](.env.example) for the full set with comments. Required in p
 - `ROOT_EMAIL` — address that auto-becomes Root on first signup
 - `ORIGIN` — public origin used as the WebAuthn Relying Party origin (passkey registration silently fails if unset in prod)
 
+A variable the app reads must be declared in [`src/env.ts`](src/env.ts); SvelteKit 3 leaves out anything that isn't.
+
 Optional: `PORT` (adapter-node listen port), `PLUMA_BASE_URL` (catalogue scrape source override).
 
 The `POSTGRES_*` and `WEBAPP_PORT` variables only affect the dev `docker-compose.yml` stack.
 
 ## Tests
 
-`pnpm test` runs the vitest unit suite, covering login, logout, signup, the admin guards and every admin form action, plus JWT sign/verify, argon2 hashing, the RBAC `enforce` helper, the CASL abilities matrix, publication and person form parsers, the SRI manifest injector, and WebAuthn helpers. SvelteKit virtual modules (`$env/dynamic/{private,public}`, `$app/environment`) are stubbed for node via `src/__test__/stubs/`.
+`pnpm test` runs the vitest unit suite, covering login, logout, signup, the admin guards and every admin form action, plus JWT sign/verify, argon2 hashing, the RBAC `enforce` helper, the CASL abilities matrix, publication and person form parsers, the SRI manifest injector, and WebAuthn helpers. SvelteKit virtual modules (`$app/env`, `$app/env/private`) are stubbed for node via `src/__test__/stubs/`.
 
 `node --test scripts/smoke.mjs` drives a built server over HTTP against an empty, migrated Postgres: login, forced password change, admin forms, CSRF, CSP and SRI. CI runs it on every push and pull request. See the header of the file for the variables it needs.
 

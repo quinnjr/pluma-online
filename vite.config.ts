@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import adapter from '@sveltejs/adapter-node';
 import tailwindcss from '@tailwindcss/vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig, type Plugin } from 'vite';
@@ -16,18 +17,14 @@ import { defineConfig, type Plugin } from 'vite';
  * `integrity` + `crossorigin` attributes via transformPageChunk.
  */
 function sriManifest(): Plugin {
-	let isSsr = false;
 	return {
 		name: 'pluma-sri-manifest',
 		apply: 'build',
 		enforce: 'post',
-		configResolved(cfg) {
-			isSsr = !!cfg.build.ssr;
-		},
-		closeBundle() {
-			// Run once, in the final (server) build. Client runs first, so by the
-			// time the server build closes, client assets exist on disk.
-			if (!isSsr) return;
+		// SvelteKit builds the server and client, and finishes rewriting their files,
+		// in its own `buildApp` hook. The adapter copies them to `build/` in one with
+		// `order: 'post'`. This one runs between the two.
+		buildApp() {
 			const clientDir = join(process.cwd(), '.svelte-kit', 'output', 'client');
 			const serverDir = join(process.cwd(), '.svelte-kit', 'output', 'server');
 			if (!existsSync(clientDir) || !existsSync(serverDir)) return;
@@ -58,4 +55,55 @@ function sriManifest(): Plugin {
 	};
 }
 
-export default defineConfig({ plugins: [tailwindcss(), sveltekit(), sriManifest()] });
+export default defineConfig({
+	plugins: [
+		tailwindcss(),
+		sveltekit({
+			compilerOptions: {
+				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
+				runes: ({ filename }) =>
+					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
+			},
+
+			// SvelteKit 3 dropped the built-in `$lib` in favour of `#lib` subpath imports.
+			alias: { $lib: 'src/lib' },
+
+			// Node adapter — produces `build/` with a standalone server consumed by
+			// the production Dockerfile. See https://svelte.dev/docs/kit/adapter-node.
+			adapter: adapter({
+				out: 'build',
+				precompress: true,
+				envPrefix: ''
+			}),
+
+			// Content Security Policy — SvelteKit injects nonces/hashes automatically for
+			// its own inline scripts/styles, so we can keep directives strict.
+			// See: https://svelte.dev/docs/kit/configuration#csp
+			csp: {
+				mode: 'auto',
+				directives: {
+					'default-src': ['self'],
+					'base-uri': ['self'],
+					'object-src': ['none'],
+					'frame-ancestors': ['none'],
+					'form-action': ['self'],
+					'script-src': ['self'],
+					// All stylesheets and fonts are self-hosted (Tailwind + Font Awesome +
+					// @fontsource), so no third-party origins are permitted here.
+					'style-src': ['self'],
+					'style-src-elem': ['self'],
+					'font-src': ['self'],
+					// Portraits still come from biorg.cs.fiu.edu / a WordPress CDN. Allow
+					// any https source for images, plus data: for favicons.
+					'img-src': ['self', 'data:', 'https:'],
+					'connect-src': ['self'],
+					'manifest-src': ['self'],
+					'worker-src': ['self'],
+					'media-src': ['self'],
+					'upgrade-insecure-requests': true
+				}
+			}
+		}),
+		sriManifest()
+	]
+});
