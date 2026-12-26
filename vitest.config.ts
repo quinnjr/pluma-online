@@ -6,9 +6,8 @@ const stub = (p: string) => fileURLToPath(new URL(`./src/__test__/stubs/${p}`, i
 export default defineConfig({
 	resolve: {
 		alias: {
-			'$env/dynamic/private': stub('env-private.ts'),
-			'$env/dynamic/public': stub('env-public.ts'),
-			'$app/environment': stub('app-environment.ts'),
+			'$app/env/private': stub('env-private.ts'),
+			'$app/env': stub('app-env.ts'),
 			$lib: fileURLToPath(new URL('./src/lib', import.meta.url))
 		}
 	},

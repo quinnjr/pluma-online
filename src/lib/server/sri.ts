@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { building, dev } from '$app/environment';
+import { building, dev } from '$app/env';
 
 type Manifest = Record<string, string>;
 

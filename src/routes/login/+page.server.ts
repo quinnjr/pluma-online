@@ -2,13 +2,13 @@ import { fail, redirect, type Actions } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
 import { verifyPassword } from '$lib/server/password';
 import { issueAuthCookie } from '$lib/server/auth';
+import { localPath } from '$lib/server/redirect';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
-	if (locals.user) throw redirect(303, url.searchParams.get('redirectTo') || '/');
-	return {
-		redirectTo: url.searchParams.get('redirectTo') ?? null
-	};
+	const redirectTo = localPath(url.searchParams.get('redirectTo'));
+	if (locals.user) throw redirect(303, redirectTo ?? '/');
+	return { redirectTo };
 };
 
 export const actions: Actions = {
@@ -18,7 +18,8 @@ export const actions: Actions = {
 			.trim()
 			.toLowerCase();
 		const password = String(form.get('password') ?? '');
-		const redirectTo = String(form.get('redirectTo') ?? '') || url.searchParams.get('redirectTo') || '/';
+		const redirectTo =
+			localPath(String(form.get('redirectTo') ?? '') || url.searchParams.get('redirectTo')) ?? '/';
 
 		if (!email || !password) {
 			return fail(400, { email, error: 'Enter an email and password.' });

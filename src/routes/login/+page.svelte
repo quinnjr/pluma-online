@@ -28,7 +28,7 @@
 			const result = await verifyRes.json();
 			if (!result.verified) throw new Error('Passkey verification failed');
 
-			await goto(data.redirectTo || '/', { invalidateAll: true });
+			await goto(data.redirectTo || '/', { refreshAll: true });
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : 'Passkey login failed';
 			if (!msg.includes('cancelled') && !msg.includes('abort')) {
