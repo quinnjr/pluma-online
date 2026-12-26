@@ -24,7 +24,7 @@ function sriManifest(): Plugin {
 		// SvelteKit builds the server and client, and finishes rewriting their files,
 		// in its own `buildApp` hook. The adapter copies them to `build/` in one with
 		// `order: 'post'`. This one runs between the two.
-		buildApp() {
+		async buildApp() {
 			const clientDir = join(process.cwd(), '.svelte-kit', 'output', 'client');
 			const serverDir = join(process.cwd(), '.svelte-kit', 'output', 'server');
 			if (!existsSync(clientDir) || !existsSync(serverDir)) return;

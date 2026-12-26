@@ -88,9 +88,9 @@ The `POSTGRES_*` and `WEBAPP_PORT` variables only affect the dev `docker-compose
 
 `pnpm test` runs the vitest unit suite, covering login, logout, signup, the admin guards and every admin form action, plus JWT sign/verify, argon2 hashing, the RBAC `enforce` helper, the CASL abilities matrix, publication and person form parsers, the SRI manifest injector, and WebAuthn helpers. SvelteKit virtual modules (`$app/env`, `$app/env/private`) are stubbed for node via `src/__test__/stubs/`.
 
-`node --test scripts/smoke.mjs` drives a built server over HTTP against an empty, migrated Postgres: login, forced password change, admin forms, CSRF, CSP and SRI. CI runs it on every push and pull request. See the header of the file for the variables it needs.
+`node --test scripts/smoke.mjs` drives a built server over HTTP against an empty, migrated Postgres: login, forced password change, admin forms, CSRF, CSP and SRI, then signs in and submits an admin form in headless Chrome. CI runs it on every push and pull request. See the header of the file for the variables it needs.
 
-There are no browser tests yet, so client-side code (`use:enhance`, the passkey prompts) is only type-checked.
+The passkey prompts are not covered: they need an authenticator.
 
 ## CI / hooks
 

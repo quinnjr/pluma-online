@@ -9,10 +9,16 @@
  *   node --test scripts/smoke.mjs
  *
  * Needs BASE_URL (default http://localhost:3000), ROOT_EMAIL and ROOT_PASSWORD
- * to match the running server.
+ * to match the running server. The browser test uses Chrome from CHROME_PATH
+ * (default google-chrome, as on GitHub's Ubuntu runners).
  */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { before, test } from 'node:test';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
@@ -73,6 +79,90 @@ function assertRedirect(response, location) {
 	assert.equal(response.headers.get('location'), location);
 }
 
+/** Drive headless Chrome over its DevTools protocol; no browser library needed. */
+async function openChrome(t) {
+	const profile = await mkdtemp(join(tmpdir(), 'smoke-chrome-'));
+	const chrome = spawn(
+		process.env.CHROME_PATH ?? 'google-chrome',
+		['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'],
+		{ stdio: 'ignore' }
+	);
+	t.after(() => chrome.kill());
+
+	const poll = async (what, check) => {
+		for (let attempt = 0; attempt < 100; attempt++) {
+			const value = await check();
+			if (value) return value;
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		throw new Error(`Timed out waiting for ${what}`);
+	};
+
+	const portFile = join(profile, 'DevToolsActivePort');
+	const port = await poll('Chrome', () =>
+		existsSync(portFile) ? readFileSync(portFile, 'utf8').split('\n')[0] : null
+	);
+	const target = await poll('a tab', async () =>
+		(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((it) => it.type === 'page')
+	);
+	const socket = new WebSocket(target.webSocketDebuggerUrl);
+	await new Promise((resolve, reject) => {
+		socket.onopen = resolve;
+		socket.onerror = reject;
+	});
+
+	const pending = new Map();
+	const problems = [];
+	socket.onmessage = ({ data }) => {
+		const message = JSON.parse(data);
+		if (message.id) {
+			pending.get(message.id)(message);
+			pending.delete(message.id);
+		} else if (message.method === 'Runtime.exceptionThrown') {
+			const { text, exception } = message.params.exceptionDetails;
+			problems.push(`${text} ${exception?.description ?? ''}`);
+		} else if (message.method === 'Log.entryAdded') {
+			// CSP and SRI violations; a 400 from a form action is logged under "network"
+			const { source, level, text } = message.params.entry;
+			if (level === 'error' && source !== 'network') problems.push(text);
+		}
+	};
+	let id = 0;
+	const send = async (method, params = {}) => {
+		const reply = new Promise((resolve) => pending.set(++id, resolve));
+		socket.send(JSON.stringify({ id, method, params }));
+		const { error, result } = await reply;
+		if (error) throw new Error(`${method}: ${error.message}`);
+		return result;
+	};
+	const run = async (expression) => {
+		const { result, exceptionDetails } = await send('Runtime.evaluate', {
+			expression: expression.includes(';') ? `{ ${expression} }` : expression,
+			returnByValue: true
+		});
+		if (exceptionDetails) throw new Error(exceptionDetails.exception?.description);
+		return result.value;
+	};
+	const until = (expression) =>
+		poll(expression, () => run(`!!(${expression})`)).catch(async (error) => {
+			const state = await run(`location.href + '\\n' + document.body.innerText.slice(0, 500)`);
+			throw new Error(`${error.message}\n${state}\n${problems.join('\n')}`);
+		});
+
+	for (const domain of ['Page', 'Runtime', 'Log']) await send(`${domain}.enable`);
+	return {
+		problems,
+		run,
+		until,
+		async navigate(path) {
+			await send('Page.navigate', { url: new URL(path, BASE).href });
+			// the client router stamps history.state once it has started
+			await until(`document.readyState === 'complete' && Object.keys(history.state ?? {}).some((key) => key.startsWith('sveltekit:'))`);
+			await new Promise((resolve) => setTimeout(resolve, 500));
+		}
+	};
+}
+
 const root = new Browser();
 const member = { email: 'member@example.org', password: 'member-password-1', displayName: 'Member' };
 
@@ -103,22 +193,18 @@ test('public pages render with security headers and a strict CSP', async () => {
 	assert.equal((await new Browser().get('/no-such-page')).status, 404);
 });
 
-test('scripts and styles load, and every SRI hash matches its file', async (t) => {
+test('scripts and styles load, each with an SRI hash that matches its file', async () => {
 	const html = await (await new Browser().get('/login')).text();
 	const tags = html.match(/<(?:script|link)\b[^>]*\b(?:src|href)="[^"]*_app\/[^>]*>/g) ?? [];
 	assert.ok(tags.some((tag) => tag.includes('rel="stylesheet"')), 'page links a stylesheet');
-	let hashed = 0;
 	for (const tag of tags) {
 		const [, url] = /(?:src|href)="([^"]+)"/.exec(tag);
 		const response = await fetch(new URL(url, `${BASE}/login`));
 		assert.equal(response.status, 200, url);
-		const integrity = /integrity="(sha384-[^"]+)"/.exec(tag)?.[1];
-		if (!integrity) continue;
 		const body = Buffer.from(await response.arrayBuffer());
-		assert.equal(`sha384-${createHash('sha384').update(body).digest('base64')}`, integrity, url);
-		hashed++;
+		const hash = createHash('sha384').update(body).digest('base64');
+		assert.ok(tag.includes(`integrity="sha384-${hash}"`), `${tag} matches ${url}`);
 	}
-	t.diagnostic(`${tags.length} asset tags, ${hashed} with an integrity hash`);
 });
 
 test('admin pages ask for a login', async () => {
@@ -230,6 +316,38 @@ test('login never redirects to another site', async () => {
 	});
 	assertRedirect(response, '/');
 	assertRedirect(await browser.get('/login?redirectTo=%2F%2Fevil.example'), '/');
+});
+
+test('in Chrome, pages hydrate and forms submit without a reload', { timeout: 60_000 }, async (t) => {
+	const page = await openChrome(t);
+	await page.navigate('/login?redirectTo=%2Fadmin%2Fcategories');
+	// lost on a full page load, so it proves that everything below ran in the client
+	await page.run('window.stayed = true');
+
+	const signIn = (password) =>
+		page.run(`
+			document.querySelector('[name=email]').value = ${JSON.stringify(ROOT.email)};
+			document.querySelector('[name=password]').value = ${JSON.stringify(password)};
+			document.querySelector('[name=password]').form.requestSubmit();
+		`);
+	await signIn('wrong');
+	await page.until(`document.body.innerText.includes('Invalid email or password')`);
+	await signIn(NEW_PASSWORD);
+	await page.until(`location.pathname === '/admin/categories'`);
+
+	await page.until(`document.querySelector('form[action="?/create"]')`);
+	await page.run(`
+		const form = document.querySelector('form[action="?/create"]');
+		form.elements.name.value = 'From Chrome';
+		form.requestSubmit();
+	`);
+	await page.until(`[...document.querySelectorAll('input')].some((i) => i.value === 'From Chrome')
+		&& document.querySelector('form[action="?/create"]').elements.name.value === ''`);
+
+	await page.run(`document.querySelector('a[href="/admin/languages"]').click()`);
+	await page.until(`location.pathname === '/admin/languages'`);
+	assert.equal(await page.run('window.stayed'), true);
+	assert.deepEqual(page.problems, []);
 });
 
 test('logout ends the session', async () => {
