@@ -1,3 +1,4 @@
+import { subject as asSubject } from '@casl/ability';
 import { error } from '@sveltejs/kit';
 import type { AppAbility, Actions, Subjects } from '$lib/abilities';
 
@@ -11,7 +12,7 @@ export function enforce(
 	subject: Subjects,
 	subjectData?: Record<string, unknown>
 ): void {
-	const subj = subjectData ? ({ __caslSubjectType__: subject, ...subjectData } as unknown) : subject;
+	const subj = subjectData ? asSubject(subject, { ...subjectData }) : subject;
 	if (!ability.can(action, subj as never)) {
 		throw error(403, `Forbidden: cannot ${action} ${subject}`);
 	}

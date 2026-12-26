@@ -1,3 +1,4 @@
+import { subject } from '@casl/ability';
 import { describe, it, expect } from 'vitest';
 import { defineAbilityFor, serializeAbility, hydrateAbility } from './abilities';
 
@@ -38,9 +39,9 @@ describe('defineAbilityFor', () => {
 
 	it('Admin can verify only User-role accounts, not Admins/Root', () => {
 		const a = defineAbilityFor({ id: 1, role: 'Admin', enabled: true });
-		expect(a.can('verify', { __caslSubjectType__: 'User', role: 'User' } as never)).toBe(true);
-		expect(a.can('verify', { __caslSubjectType__: 'User', role: 'Admin' } as never)).toBe(false);
-		expect(a.can('verify', { __caslSubjectType__: 'User', role: 'Root' } as never)).toBe(false);
+		expect(a.can('verify', subject('User', { role: 'User' }) as never)).toBe(true);
+		expect(a.can('verify', subject('User', { role: 'Admin' }) as never)).toBe(false);
+		expect(a.can('verify', subject('User', { role: 'Root' }) as never)).toBe(false);
 	});
 
 	it('Root has unrestricted access', () => {
