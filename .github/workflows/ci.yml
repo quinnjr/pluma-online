@@ -50,3 +50,57 @@ jobs:
       - run: pnpm exec prisma generate
 
       - run: pnpm run test
+
+  # Builds the app the way the Dockerfile does (no secrets at build time, dev
+  # dependencies pruned), then drives the built server over HTTP.
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pluma
+          POSTGRES_PASSWORD: pluma
+          POSTGRES_DB: pluma
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pluma -d pluma"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          standalone: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm exec prisma generate
+
+      - run: pnpm run build
+
+      - run: pnpm prune --prod
+
+      - name: Start the built server and run the smoke test
+        env:
+          DATABASE_URL: postgresql://pluma:pluma@localhost:5432/pluma?schema=public
+          JWT_SECRET: ci-only-secret-at-least-32-characters-long
+          ROOT_EMAIL: root@pluma.local
+          ROOT_PASSWORD: ci-only-first-password
+          ORIGIN: http://localhost:3000
+        run: |
+          ./node_modules/.bin/prisma migrate deploy
+          # Run a copy without the source tree, as the runtime image does.
+          mkdir "$RUNNER_TEMP/app"
+          cp -a build node_modules package.json "$RUNNER_TEMP/app/"
+          (cd "$RUNNER_TEMP/app" && NODE_ENV=production exec node build/index.js) &
+          node --test scripts/smoke.mjs
