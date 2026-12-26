@@ -24,7 +24,7 @@
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-node": "^5.3.3",
-		"@sveltejs/kit": "^2.60.1",
+		"@sveltejs/kit": "^2.70.4",
 		"@sveltejs/vite-plugin-svelte": "^7.0.0",
 		"@tailwindcss/forms": "^0.5.11",
 		"@tailwindcss/typography": "^0.5.19",
@@ -35,8 +35,8 @@
 		"svelte-check": "^4.4.6",
 		"tailwindcss": "^4.2.2",
 		"typescript": "^6.0.2",
-		"vite": "^8.1.7",
-		"vitest": "^2.1.8"
+		"vite": "^8.4.4",
+		"vitest": "^4.1.12"
 	},
 	"dependencies": {
 		"@casl/ability": "^6.8.0",
