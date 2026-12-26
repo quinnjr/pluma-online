@@ -1,6 +1,15 @@
 import 'dotenv/config';
-import { PrismaClient, PipelineStatus, PersonKind } from '@prisma/client';
-import * as cheerio from 'cheerio';
+import { PrismaClient } from '@prisma/client';
+import {
+	parseCategories,
+	parseHome,
+	parsePipelines,
+	parsePlugins,
+	type RawPerson,
+	type RawPipeline,
+	type RawPlugin,
+	type RawPublication
+} from './scrape';
 
 const db = new PrismaClient();
 
@@ -14,39 +23,6 @@ const PLUMA_BASE = (process.env.PLUMA_BASE_URL ?? 'https://biorg.cs.fiu.edu/plum
 	/\/$/,
 	''
 );
-
-type RawPlugin = {
-	name: string;
-	description: string;
-	githubUrl: string;
-	language: string;
-	category: string;
-};
-
-type RawPipeline = {
-	name: string;
-	description: string;
-	githubUrl: string;
-	status: PipelineStatus;
-};
-
-type RawPerson = {
-	name: string;
-	role: string;
-	homepage: string | null;
-	kind: PersonKind;
-	sortOrder: number;
-};
-
-type RawPublication = {
-	authors: string;
-	year: number;
-	title: string;
-	venue: string;
-	volume?: number;
-	issue?: number;
-	pages?: string;
-};
 
 async function seedCategoriesAndLanguages(plugins: RawPlugin[]) {
 	const catNames = [...new Set(plugins.map((p) => p.category))];
@@ -73,23 +49,7 @@ async function fetchText(url: string): Promise<string> {
 async function scrapePlugins(): Promise<RawPlugin[]> {
 	console.log(`Scraping plugin catalogue from ${PLUMA_BASE}/plugins.html…`);
 	const indexHtml = await fetchText(`${PLUMA_BASE}/plugins.html`);
-	const $idx = cheerio.load(indexHtml);
-
-	// Category links look like <a href="Assembly.html"><b>Assembly (21)</b></a>.
-	// Filter out self-links and anything pointing off this directory.
-	const seen = new Set<string>();
-	const categories: { slug: string; name: string }[] = [];
-	$idx('a[href$=".html"]').each((_, el) => {
-		const href = $idx(el).attr('href');
-		if (!href || href === 'plugins.html' || href.includes('/')) return;
-		const m = $idx(el)
-			.text()
-			.trim()
-			.match(/^(.+?)\s*\(\d+\)\s*$/);
-		if (!m || seen.has(href)) return;
-		seen.add(href);
-		categories.push({ slug: href, name: m[1].trim() });
-	});
+	const categories = parseCategories(indexHtml);
 
 	if (categories.length === 0) {
 		throw new Error(
@@ -105,25 +65,9 @@ async function scrapePlugins(): Promise<RawPlugin[]> {
 	const plugins: RawPlugin[] = [];
 	let skipped = 0;
 	for (const { cat, html } of pages) {
-		const $ = cheerio.load(html);
-		$('table tr').each((_, tr) => {
-			const tds = $(tr).find('td');
-			if (tds.length !== 3) return;
-			const link = $(tds[0]).find('a').first();
-			const name = link.text().trim();
-			const githubUrl = (link.attr('href') ?? '').trim();
-			const description = $(tds[1]).text().replace(/\s+/g, ' ').trim();
-			const language = $(tds[2]).text().trim();
-			// Header rows have no <a> in the first cell — name and githubUrl come
-			// out empty, so we drop them silently. Anything else with a partial
-			// row gets counted as a skip so the operator can investigate.
-			if (!name || !githubUrl) return;
-			if (!language || !description) {
-				skipped++;
-				return;
-			}
-			plugins.push({ name, description, githubUrl, language, category: cat.name });
-		});
+		const page = parsePlugins(html, cat.name);
+		plugins.push(...page.plugins);
+		skipped += page.skipped;
 	}
 
 	if (skipped > 0) console.log(`  ↳ skipped ${skipped} malformed rows`);
@@ -157,55 +101,10 @@ async function seedPlugins() {
 	console.log(`  ↳ ${Object.keys(cats).length} categories, ${Object.keys(langs).length} languages`);
 }
 
-// Maps the section labels on pipelines.html onto the PipelineStatus enum.
-// "Completed, Released" and "Completed, Not Released" both collapse to
-// `Completed` — the schema has no separate "released" axis.
-function pipelineStatusFromLabel(label: string): PipelineStatus | null {
-	const norm = label.toLowerCase();
-	if (norm.startsWith('completed')) return PipelineStatus.Completed;
-	if (norm.startsWith('in progress')) return PipelineStatus.InProgress;
-	if (norm.startsWith('future')) return PipelineStatus.Future;
-	return null;
-}
-
 async function scrapePipelines(): Promise<RawPipeline[]> {
 	console.log(`Scraping pipeline pool from ${PLUMA_BASE}/pipelines.html…`);
 	const html = await fetchText(`${PLUMA_BASE}/pipelines.html`);
-	const $ = cheerio.load(html);
-
-	// Each section is `<u><b>Status (N)</b></u> ... <table>...</table>`. The <u>
-	// and the <table> are siblings under the same content column, so we walk
-	// forward from each <u> until we find the table that follows.
-	const pipelines: RawPipeline[] = [];
-	const seen = new Set<string>();
-	$('u').each((_, u) => {
-		const m = $(u)
-			.text()
-			.trim()
-			.match(/^(.+?)\s*\(\d+\)$/);
-		if (!m) return;
-		const status = pipelineStatusFromLabel(m[1]);
-		if (!status) return;
-
-		let next = $(u).next();
-		while (next.length && !next.is('table')) next = next.next();
-		if (!next.length) return;
-
-		next.find('tr').each((_, tr) => {
-			const tds = $(tr).find('td');
-			if (tds.length !== 2) return;
-			const a = $(tds[0]).find('a').first();
-			const name = a.text().trim();
-			const githubUrl = (a.attr('href') ?? '').trim();
-			const description = $(tds[1]).text().replace(/\s+/g, ' ').trim();
-			if (!name || !githubUrl || !description) return;
-			// Pipeline.name is unique site-wide; first occurrence wins so the
-			// "Released" status takes priority over re-listings in other groups.
-			if (seen.has(name)) return;
-			seen.add(name);
-			pipelines.push({ name, description, githubUrl, status });
-		});
-	});
+	const pipelines = parsePipelines(html);
 
 	if (pipelines.length === 0) {
 		throw new Error(
@@ -228,81 +127,10 @@ async function seedPipelines() {
 	}
 }
 
-// Drop common honorifics so the upsert key matches across re-runs even if
-// the live page later gains/loses a "Prof./Dr./Mr." prefix.
-function stripHonorific(s: string): string {
-	return s.replace(/^(?:Prof|Dr|Mr|Mrs|Ms|Sr|Jr)\.?\s+/, '').trim();
-}
-
-function personKindFromRole(role: string): PersonKind {
-	const norm = role.toLowerCase();
-	if (norm.includes('developer') || norm.includes('engineer') || norm.includes('contributor')) {
-		return PersonKind.Contributor;
-	}
-	if (norm.includes('student')) return PersonKind.Student;
-	if (norm.includes('alum')) return PersonKind.Alumni;
-	return PersonKind.Faculty;
-}
-
 async function scrapeHomeSections(): Promise<{ people: RawPerson[]; pubs: RawPublication[] }> {
 	console.log(`Scraping home page from ${PLUMA_BASE}/ for people + citations…`);
 	const html = await fetchText(`${PLUMA_BASE}/`);
-	const $ = cheerio.load(html);
-
-	const people: RawPerson[] = [];
-	const pubs: RawPublication[] = [];
-
-	$('div#bigcolumn').each((_, col) => {
-		const heading = $(col).find('h3').first().text().trim();
-
-		if (heading === 'People') {
-			let order = 10;
-			$(col)
-				.find('p')
-				.each((_, p) => {
-					const role = $(p).find('b').first().text().replace(/:\s*$/, '').trim();
-					const link = $(p).find('a').first();
-					const rawName = link.text().trim();
-					if (!role || !rawName) return;
-					const homepage = (link.attr('href') ?? '').trim();
-					people.push({
-						name: stripHonorific(rawName),
-						role,
-						homepage: homepage.startsWith('mailto:') ? null : homepage || null,
-						kind: personKindFromRole(role),
-						sortOrder: order
-					});
-					order += 10;
-				});
-		} else if (heading === 'Citations') {
-			$(col)
-				.find('p')
-				.each((_, p) => {
-					const $p = $(p);
-					const bolds = $p.find('b');
-					if (bolds.length < 2) return;
-					const authors = $(bolds[0]).text().replace(/\.$/, '').trim();
-					const title = $(bolds[1]).text().replace(/[.,]\s*$/, '').trim();
-					const venue = $p.find('i').first().text().trim();
-					if (!authors || !title || !venue) return;
-
-					const text = $p.text();
-					const yearMatch = text.match(/\((\d{4})\)/);
-					if (!yearMatch) return;
-					const year = Number(yearMatch[1]);
-
-					// "34(17):2881-2888" → volume / issue / pages
-					const vipMatch = text.match(/(\d+)\((\d+)\):(\d+(?:[\-–]\d+)?)/);
-					const out: RawPublication = { authors, year, title, venue };
-					if (vipMatch) {
-						out.volume = Number(vipMatch[1]);
-						out.issue = Number(vipMatch[2]);
-						out.pages = vipMatch[3].replace('-', '–');
-					}
-					pubs.push(out);
-				});
-		}
-	});
+	const { people, pubs } = parseHome(html);
 
 	if (people.length === 0) throw new Error(`No people parsed from ${PLUMA_BASE}/.`);
 	if (pubs.length === 0) throw new Error(`No citations parsed from ${PLUMA_BASE}/.`);
